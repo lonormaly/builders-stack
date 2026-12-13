@@ -2,7 +2,14 @@ import { render } from "@react-email/render";
 import { createElement } from "react";
 import type { ComponentType } from "react";
 import { Resend } from "resend";
-import { EMAIL_FROM, RESEND_API_KEY } from "./env";
+import {
+  EMAIL_FROM,
+  EMAIL_PROVIDER,
+  RESEND_API_KEY,
+  SEQUENZY_API_KEY,
+  SEQUENZY_API_URL,
+} from "./env";
+import { sendViaSequenzy } from "./sequenzy";
 import { WelcomeEmail } from "./templates/welcome";
 import type { WelcomeEmailProps } from "./templates/welcome";
 import { VerifyEmail } from "./templates/verify-email";
@@ -60,6 +67,30 @@ export async function sendEmail<T extends keyof TemplateProps>({
   const element = createElement(templates[template] as ComponentType<TemplateProps[T]>, props);
   const html = await render(element);
   const text = await render(element, { plainText: true });
+
+  const useSequenzy =
+    EMAIL_PROVIDER === "sequenzy" ||
+    (EMAIL_PROVIDER !== "resend" && Boolean(SEQUENZY_API_KEY && !RESEND_API_KEY));
+
+  if (useSequenzy) {
+    if (!SEQUENZY_API_KEY) {
+      console.warn(`[email] SEQUENZY_API_KEY unset — skipped "${template}" email to ${to}`);
+      return null;
+    }
+    const { emailSendId } = await sendViaSequenzy(
+      {
+        from: EMAIL_FROM,
+        to,
+        subject: subject ?? subjects[template],
+        html,
+      },
+      {
+        apiKey: SEQUENZY_API_KEY,
+        apiUrl: SEQUENZY_API_URL,
+      },
+    );
+    return emailSendId ? { id: emailSendId } : null;
+  }
 
   const api = client();
   if (!api) {
